@@ -1,0 +1,23 @@
+# Secrets & credentials
+.env
+.env.*
+*key*.txt
+*token*.txt
+*.pem
+
+# Browser profiles & caches
+user-profile/
+user-profile-headless/
+
+# Dependencies & virtualenvs
+node_modules/
+venv/
+.venv/
+__pycache__/
+dist/
+
+# Logs & temporary files
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

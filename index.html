@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cardboard VR Quick Test Scene</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070b14;
+      color: #f1f5f9;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Reticles for Mono and Stereo VR */
+    .reticle {
+      position: fixed;
+      top: 50%;
+      width: 34px;
+      height: 34px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #reticle-mono {
+      left: 50%;
+    }
+
+    #reticle-left {
+      left: 25%;
+      display: none;
+    }
+
+    #reticle-right {
+      left: 75%;
+      display: none;
+    }
+
+    body.vr-active #reticle-mono { display: none; }
+    body.vr-active #reticle-left,
+    body.vr-active #reticle-right { display: flex; }
+
+    .reticle svg {
+      width: 34px;
+      height: 34px;
+      transform: rotate(-90deg);
+    }
+
+    .reticle-dot {
+      position: absolute;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 0 6px rgba(56, 189, 248, 0.9);
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .reticle.gazing .reticle-dot {
+      transform: scale(1.6);
+      background: #38bdf8;
+    }
+
+    .reticle-ring-bg {
+      fill: none;
+      stroke: rgba(255, 255, 255, 0.22);
+      stroke-width: 2.5;
+    }
+
+    .reticle-ring-fg {
+      fill: none;
+      stroke: #38bdf8;
+      stroke-width: 3;
+      stroke-linecap: round;
+      stroke-dasharray: 88;
+      stroke-dashoffset: 88;
+    }
+
+    /* VR Center Divider */
+    #vr-divider {
+      display: none;
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: rgba(255, 255, 255, 0.28);
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: 25;
+    }
+
+    body.vr-active #vr-divider {
+      display: block;
+    }
+
+    /* HUD Overlay */
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 16px;
+      transition: opacity 0.25s ease;
+    }
+
+    body.vr-active #hud {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand-pill {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 14px;
+      padding: 8px 14px;
+    }
+
+    .brand-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      color: #f8fafc;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: #94a3b8;
+    }
+
+    .status-group {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f59e0b;
+    }
+
+    .dot.active {
+      background: #22c55e;
+      box-shadow: 0 0 8px #22c55e;
+    }
+
+    /* Bottom Control Dock */
+    .bottom-dock {
+      pointer-events: auto;
+      align-self: center;
+      width: 100%;
+      max-width: 680px;
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 18px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .dock-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(30, 41, 59, 0.9);
+      color: #f1f5f9;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    button:hover {
+      background: rgba(51, 65, 85, 0.95);
+      border-color: rgba(148, 163, 184, 0.5);
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    button.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: #38bdf8;
+      color: #7dd3fc;
+    }
+
+    #btn-vr {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      border-color: rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      padding: 9px 16px;
+      font-size: 13px;
+      box-shadow: 0 4px 16px rgba(14, 165, 233, 0.35);
+    }
+
+    #btn-vr:hover {
+      filter: brightness(1.08);
+    }
+
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+
+    .slider-wrap input[type="range"] {
+      width: 96px;
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+
+    .hint-text {
+      font-size: 11px;
+      color: #94a3b8;
+      line-height: 1.4;
+    }
+
+    /* Exit VR Floating Button */
+    #btn-exit-vr {
+      display: none;
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      color: #f8fafc;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      backdrop-filter: blur(6px);
+    }
+
+    body.vr-active #btn-exit-vr {
+      display: block;
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      color: #e0f2fe;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      z-index: 50;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (max-width: 520px) {
+      .bottom-dock { padding: 10px; }
+      .brand-sub { display: none; }
+      button { padding: 7px 10px; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Gaze Reticles -->
+  <div id="reticle-mono" class="reticle">
+    <svg viewBox="0 0 34 34">
+      <circle class="reticle-ring-bg" cx="17" cy="17" r="14"></circle>
+      <circle class="reticle-ring-fg" cx="17" cy="17" r="14"></circle>
+    </svg>
+    <div class="reticle-dot"></div>
+  </div>
+  <div id="reticle-left" class="reticle">
+    <svg viewBox="0 0 34 34">
+      <circle class="reticle-ring-bg" cx="17" cy="17" r="14"></circle>
+      <circle class="reticle-ring-fg" cx="17" cy="17" r="14"></circle>
+    </svg>
+    <div class="reticle-dot"></div>
+  </div>
+  <div id="reticle-right" class="reticle">
+    <svg viewBox="0 0 34 34">
+      <circle class="reticle-ring-bg" cx="17" cy="17" r="14"></circle>
+      <circle class="reticle-ring-fg" cx="17" cy="17" r="14"></circle>
+    </svg>
+    <div class="reticle-dot"></div>
+  </div>
+
+  <div id="vr-divider"></div>
+  <button id="btn-exit-vr" type="button">Exit VR</button>
+  <div id="toast"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="top-bar">
+      <div class="brand-pill">
+        <div>
+          <div class="brand-title">Cardboard VR Test Scene</div>
+          <div class="brand-sub">Look around 360° &amp; stare at glowing crystals to activate</div>
+        </div>
+      </div>
+
+      <div class="status-group">
+        <div class="pill">
+          <span id="gyro-dot" class="dot"></span>
+          <span id="gyro-label">Gyro: Drag to Look</span>
+        </div>
+        <div class="pill">
+          <span>Crystals:</span>
+          <span id="score-val">0 / 8</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="dock-row">
+        <div class="btn-group">
+          <button id="btn-vr" type="button">Enter Cardboard VR</button>
+          <button id="btn-gyro" type="button">Enable Gyro</button>
+          <button id="btn-recenter" type="button">Recenter</button>
+          <button id="btn-sound" type="button" class="active">Sound: On</button>
+          <button id="btn-reset" type="button">Reset</button>
+        </div>
+        <div class="slider-wrap">
+          <label for="ipd-slider">Eye Sep</label>
+          <input id="ipd-slider" type="range" min="0.03" max="0.09" step="0.004" value="0.064" />
+        </div>
+      </div>
+
+      <div class="dock-row">
+        <div class="btn-group">
+          <button id="theme-neon" type="button" class="active">Neon Grid</button>
+          <button id="theme-dusk" type="button">Solar Dusk</button>
+          <button id="theme-aurora" type="button">Aurora Orbit</button>
+        </div>
+        <div class="hint-text">
+          Rotate phone to landscape before putting it in your Irusu headset.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // --- State ---
+      const state = {
+        vrMode: false,
+        gyroActive: false,
+        gyroDetected: false,
+        soundOn: true,
+        ipd: 0.064,
+        theme: 'neon',
+        score: 0,
+        totalCrystals: 8,
+        // Manual drag look
+        yaw: 0,
+        pitch: 0,
+        yawOffset: 0,
+        isDragging: false,
+        lastX: 0,
+        lastY: 0,
+        // Latest device orientation
+        deviceAlpha: 0,
+        deviceBeta: 0,
+        deviceGamma: 0,
+        screenOrientation: 0,
+        // Gaze interaction
+        gazeTarget: null,
+        gazeProgress: 0,
+        gazeDuration: 1.15
+      };
+
+      const THEMES = {
+        neon: {
+          bg: 0x070b1a,
+          fog: 0x070b1a,
+          gridMain: 0x38bdf8,
+          gridSub: 0x1e293b,
+          pillar: 0x1e293b,
+          pillarEdge: 0x6366f1,
+          crystal: 0x38bdf8,
+          crystalActive: 0xfacc15,
+          accentLight1: 0x38bdf8,
+          accentLight2: 0xc084fc
+        },
+        dusk: {
+          bg: 0x1e1120,
+          fog: 0x261428,
+          gridMain: 0xf97316,
+          gridSub: 0x431c30,
+          pillar: 0x3b1d2e,
+          pillarEdge: 0xfb923c,
+          crystal: 0xfb7185,
+          crystalActive: 0xfef08a,
+          accentLight1: 0xf97316,
+          accentLight2: 0xf43f5e
+        },
+        aurora: {
+          bg: 0x04161a,
+          fog: 0x062026,
+          gridMain: 0x10b981,
+          gridSub: 0x0f3b3e,
+          pillar: 0x0f2f35,
+          pillarEdge: 0x2dd4bf,
+          crystal: 0x34d399,
+          crystalActive: 0xfde047,
+          accentLight1: 0x10b981,
+          accentLight2: 0x38bdf8
+        }
+      };
+
+      // --- DOM Refs ---
+      const container = document.getElementById('canvas-container');
+      const gyroDot = document.getElementById('gyro-dot');
+      const gyroLabel = document.getElementById('gyro-label');
+      const scoreVal = document.getElementById('score-val');
+      const btnVr = document.getElementById('btn-vr');
+      const btnExitVr = document.getElementById('btn-exit-vr');
+      const btnGyro = document.getElementById('btn-gyro');
+      const btnRecenter = document.getElementById('btn-recenter');
+      const btnSound = document.getElementById('btn-sound');
+      const btnReset = document.getElementById('btn-reset');
+      const ipdSlider = document.getElementById('ipd-slider');
+      const toastEl = document.getElementById('toast');
+      const reticles = [
+        document.getElementById('reticle-mono'),
+        document.getElementById('reticle-left'),
+        document.getElementById('reticle-right')
+      ];
+      const reticleRings = reticles.map(r => r.querySelector('.reticle-ring-fg'));
+      const themeButtons = {
+        neon: document.getElementById('theme-neon'),
+        dusk: document.getElementById('theme-dusk'),
+        aurora: document.getElementById('theme-aurora')
+      };
+
+      // --- Toast Helper ---
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+      }
+
+      // --- Web Audio Synth ---
+      let audioCtx = null;
+      const PENTATONIC = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
+
+      function initAudio() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) audioCtx = new AudioContextClass();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function playChime(index, isVictory) {
+        if (!state.soundOn) return;
+        initAudio();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const notes = isVictory ? [523.25, 659.25, 783.99, 1046.5] : [PENTATONIC[index % PENTATONIC.length]];
+
+        notes.forEach((freq, i) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = isVictory ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.08);
+          gain.gain.setValueAtTime(0.001, now + i * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.08 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.08 + 0.55);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + i * 0.08);
+          osc.stop(now + i * 0.08 + 0.6);
+        });
+      }
+
+      // --- Three.js Scene Setup ---
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(THEMES.neon.bg);
+      scene.fog = new THREE.FogExp2(THEMES.neon.fog, 0.028);
+
+      const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 140);
+      camera.position.set(0, 1.65, 0);
+
+      const stereoCam = new THREE.StereoCamera();
+      stereoCam.eyeSep = state.ipd;
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.autoClear = false;
+      container.appendChild(renderer.domElement);
+
+      // Lighting
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+      scene.add(ambientLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+      dirLight.position.set(8, 16, 6);
+      scene.add(dirLight);
+
+      const pointLight1 = new THREE.PointLight(THEMES.neon.accentLight1, 1.6, 35);
+      pointLight1.position.set(-7, 5, -7);
+      scene.add(pointLight1);
+
+      const pointLight2 = new THREE.PointLight(THEMES.neon.accentLight2, 1.6, 35);
+      pointLight2.position.set(7, 5, 7);
+      scene.add(pointLight2);
+
+      // Floor Grid + Central Platform
+      let gridHelper = new THREE.GridHelper(90, 45, THEMES.neon.gridMain, THEMES.neon.gridSub);
+      scene.add(gridHelper);
+
+      const platformGeo = new THREE.CylinderGeometry(2.4, 2.7, 0.2, 32);
+      const platformMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.45,
+        metalness: 0.5
+      });
+      const platform = new THREE.Mesh(platformGeo, platformMat);
+      platform.position.set(0, -0.1, 0);
+      scene.add(platform);
+
+      const ringGeo = new THREE.RingGeometry(2.38, 2.48, 48);
+      const ringMat = new THREE.MeshBasicMaterial({ color: THEMES.neon.gridMain, side: THREE.DoubleSide });
+      const platformRing = new THREE.Mesh(ringGeo, ringMat);
+      platformRing.rotation.x = -Math.PI / 2;
+      platformRing.position.y = 0.01;
+      scene.add(platformRing);
+
+      // Overhead Rotating Halo Rings
+      const skyRingGroup = new THREE.Group();
+      const haloMat1 = new THREE.MeshBasicMaterial({ color: THEMES.neon.accentLight1, transparent: true, opacity: 0.45 });
+      const halo1 = new THREE.Mesh(new THREE.TorusGeometry(14, 0.06, 8, 72), haloMat1);
+      halo1.rotation.x = Math.PI / 2.2;
+      halo1.position.y = 11;
+      skyRingGroup.add(halo1);
+
+      const haloMat2 = new THREE.MeshBasicMaterial({ color: THEMES.neon.accentLight2, transparent: true, opacity: 0.35 });
+      const halo2 = new THREE.Mesh(new THREE.TorusGeometry(18, 0.05, 8, 72), haloMat2);
+      halo2.rotation.x = Math.PI / 1.85;
+      halo2.rotation.y = 0.4;
+      halo2.position.y = 13;
+      skyRingGroup.add(halo2);
+      scene.add(skyRingGroup);
+
+      // Starfield Particles
+      const starCount = 550;
+      const starPositions = new Float32Array(starCount * 3);
+      for (let i = 0; i < starCount; i++) {
+        const radius = 22 + Math.random() * 55;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.random() * Math.PI * 0.55;
+        starPositions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+        starPositions[i * 3 + 1] = 2 + radius * Math.cos(phi);
+        starPositions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+      const starMat = new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.26, transparent: true, opacity: 0.85 });
+      const starField = new THREE.Points(starGeo, starMat);
+      scene.add(starField);
+
+      // Interactive Crystals & Pedestals in a 360° Ring
+      const crystals = [];
+      const pillars = [];
+      const bursts = [];
+
+      const crystalGeo = new THREE.OctahedronGeometry(0.62, 0);
+      const pillarGeo = new THREE.CylinderGeometry(0.45, 0.65, 1.35, 6);
+
+      for (let i = 0; i < state.totalCrystals; i++) {
+        const angle = (i / state.totalCrystals) * Math.PI * 2;
+        const dist = 7.2 + (i % 2) * 1.4;
+        const x = Math.sin(angle) * dist;
+        const z = -Math.cos(angle) * dist;
+        const baseHeight = 2.0 + (i % 3) * 0.55;
+
+        const pillarMat = new THREE.MeshStandardMaterial({
+          color: THEMES.neon.pillar,
+          roughness: 0.6,
+          metalness: 0.3
+        });
+        const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+        pillar.position.set(x, 0.675, z);
+        scene.add(pillar);
+        pillars.push(pillar);
+
+        const crystalMat = new THREE.MeshStandardMaterial({
+          color: THEMES.neon.crystal,
+          emissive: THEMES.neon.crystal,
+          emissiveIntensity: 0.35,
+          roughness: 0.2,
+          metalness: 0.45
+        });
+        const crystal = new THREE.Mesh(crystalGeo, crystalMat);
+        crystal.position.set(x, baseHeight, z);
+        crystal.userData = {
+          index: i,
+          baseY: baseHeight,
+          phase: i * 0.85,
+          activated: false,
+          spinSpeed: 0.8
+        };
+        scene.add(crystal);
+        crystals.push(crystal);
+      }
+
+      // Particle Burst Effect on Activation
+      function spawnBurst(pos, colorHex) {
+        const count = 26;
+        const positions = new Float32Array(count * 3);
+        const velocities = [];
+        for (let i = 0; i < count; i++) {
+          positions[i * 3] = pos.x;
+          positions[i * 3 + 1] = pos.y;
+          positions[i * 3 + 2] = pos.z;
+          const v = new THREE.Vector3(
+            (Math.random() - 0.5) * 4.5,
+            (Math.random() - 0.3) * 4.5,
+            (Math.random() - 0.5) * 4.5
+          );
+          velocities.push(v);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const mat = new THREE.PointsMaterial({ color: colorHex, size: 0.16, transparent: true, opacity: 1 });
+        const pts = new THREE.Points(geo, mat);
+        scene.add(pts);
+        bursts.push({ mesh: pts, velocities, life: 1.0 });
+      }
+
+      function activateCrystal(crystal) {
+        if (!crystal || crystal.userData.activated) return;
+        const themeObj = THEMES[state.theme];
+        crystal.userData.activated = true;
+        crystal.userData.spinSpeed = 3.2;
+        crystal.material.color.setHex(themeObj.crystalActive);
+        crystal.material.emissive.setHex(themeObj.crystalActive);
+        crystal.material.emissiveIntensity = 0.75;
+        crystal.scale.set(1.25, 1.25, 1.25);
+
+        state.score += 1;
+        scoreVal.textContent = state.score + ' / ' + state.totalCrystals;
+        spawnBurst(crystal.position, themeObj.crystalActive);
+
+        if (state.score === state.totalCrystals) {
+          playChime(crystal.userData.index, true);
+          showToast('All 8 crystals activated! Great 360° test.');
+        } else {
+          playChime(crystal.userData.index, false);
+        }
+      }
+
+      function resetCrystals() {
+        const themeObj = THEMES[state.theme];
+        state.score = 0;
+        scoreVal.textContent = '0 / ' + state.totalCrystals;
+        crystals.forEach((c) => {
+          c.userData.activated = false;
+          c.userData.spinSpeed = 0.8;
+          c.scale.set(1, 1, 1);
+          c.material.color.setHex(themeObj.crystal);
+          c.material.emissive.setHex(themeObj.crystal);
+          c.material.emissiveIntensity = 0.35;
+        });
+        showToast('Scene reset');
+      }
+
+      function applyTheme(themeKey) {
+        if (!THEMES[themeKey]) return;
+        state.theme = themeKey;
+        const t = THEMES[themeKey];
+
+        scene.background.setHex(t.bg);
+        scene.fog.color.setHex(t.fog);
+        pointLight1.color.setHex(t.accentLight1);
+        pointLight2.color.setHex(t.accentLight2);
+        ringMat.color.setHex(t.gridMain);
+        haloMat1.color.setHex(t.accentLight1);
+        haloMat2.color.setHex(t.accentLight2);
+
+        scene.remove(gridHelper);
+        gridHelper = new THREE.GridHelper(90, 45, t.gridMain, t.gridSub);
+        scene.add(gridHelper);
+
+        pillars.forEach((p) => p.material.color.setHex(t.pillar));
+        crystals.forEach((c) => {
+          const col = c.userData.activated ? t.crystalActive : t.crystal;
+          c.material.color.setHex(col);
+          c.material.emissive.setHex(col);
+        });
+
+        Object.keys(themeButtons).forEach((k) => {
+          themeButtons[k].classList.toggle('active', k === themeKey);
+        });
+      }
+
+      // --- DeviceOrientation (Gyroscope) Math ---
+      const zee = new THREE.Vector3(0, 0, 1);
+      const euler = new THREE.Euler();
+      const q0 = new THREE.Quaternion();
+      const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -PI/2 around X
+      const yawOffsetQuat = new THREE.Quaternion();
+      const upVec = new THREE.Vector3(0, 1, 0);
+
+      function updateScreenOrientation() {
+        if (screen.orientation && typeof screen.orientation.angle === 'number') {
+          state.screenOrientation = screen.orientation.angle;
+        } else if (typeof window.orientation === 'number') {
+          state.screenOrientation = window.orientation;
+        } else {
+          state.screenOrientation = 0;
+        }
+      }
+      updateScreenOrientation();
+      window.addEventListener('orientationchange', updateScreenOrientation);
+      if (screen.orientation && screen.orientation.addEventListener) {
+        screen.orientation.addEventListener('change', updateScreenOrientation);
+      }
+
+      function onDeviceOrientation(e) {
+        if (e.alpha === null || e.beta === null || e.gamma === null) return;
+        if (!state.gyroDetected) {
+          state.gyroDetected = true;
+          state.gyroActive = true;
+          gyroDot.classList.add('active');
+          gyroLabel.textContent = 'Gyro: Active';
+          btnGyro.classList.add('active');
+          btnGyro.textContent = 'Gyro: On';
+        }
+        state.deviceAlpha = THREE.MathUtils.degToRad(e.alpha);
+        state.deviceBeta = THREE.MathUtils.degToRad(e.beta);
+        state.deviceGamma = THREE.MathUtils.degToRad(e.gamma);
+      }
+
+      function enableGyro() {
+        initAudio();
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          DeviceOrientationEvent.requestPermission()
+            .then((response) => {
+              if (response === 'granted') {
+                window.addEventListener('deviceorientation', onDeviceOrientation, true);
+                state.gyroActive = true;
+                showToast('Gyroscope enabled');
+              } else {
+                showToast('Gyroscope permission denied — use drag');
+              }
+            })
+            .catch(() => showToast('Gyroscope unavailable — use drag'));
+        } else if ('DeviceOrientationEvent' in window) {
+          window.addEventListener('deviceorientation', onDeviceOrientation, true);
+          state.gyroActive = true;
+          showToast('Listening for phone gyroscope...');
+        } else {
+          showToast('No gyroscope sensor detected — drag to look');
+        }
+      }
+
+      // Listen passively on Android Chrome immediately
+      if ('DeviceOrientationEvent' in window && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+        window.addEventListener('deviceorientation', onDeviceOrientation, true);
+      }
+
+      // --- Manual Pointer Drag Look ---
+      const domEl = renderer.domElement;
+
+      domEl.addEventListener('pointerdown', (e) => {
+        initAudio();
+        state.isDragging = true;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!state.isDragging) return;
+        const dx = e.clientX - state.lastX;
+        const dy = e.clientY - state.lastY;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+
+        if (state.gyroActive && state.gyroDetected) {
+          state.yawOffset += dx * 0.004;
+        } else {
+          state.yaw += dx * 0.0045;
+          state.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, state.pitch + dy * 0.0045));
+        }
+      });
+
+      window.addEventListener('pointerup', () => {
+        state.isDragging = false;
+      });
+
+      // Tap / Click to activate gazed crystal immediately (supports Cardboard trigger button!)
+      domEl.addEventListener('click', () => {
+        initAudio();
+        if (state.gazeTarget) {
+          activateCrystal(state.gazeTarget);
+        }
+      });
+
+      // --- VR Mode Toggle ---
+      function setVrMode(enabled) {
+        initAudio();
+        state.vrMode = enabled;
+        document.body.classList.toggle('vr-active', enabled);
+
+        if (enabled) {
+          enableGyro();
+          if (document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().catch(() => {});
+          }
+          if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(() => {});
+          }
+          showToast('Cardboard VR mode — place phone in Irusu headset');
+        } else {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+          }
+        }
+        onResize();
+      }
+
+      // --- UI Button Listeners ---
+      btnVr.addEventListener('click', () => setVrMode(true));
+      btnExitVr.addEventListener('click', () => setVrMode(false));
+
+      btnGyro.addEventListener('click', () => {
+        if (state.gyroActive && state.gyroDetected) {
+          state.gyroActive = false;
+          gyroDot.classList.remove('active');
+          gyroLabel.textContent = 'Gyro: Drag to Look';
+          btnGyro.classList.remove('active');
+          btnGyro.textContent = 'Enable Gyro';
+          showToast('Switched to touch/mouse drag');
+        } else {
+          enableGyro();
+        }
+      });
+
+      btnRecenter.addEventListener('click', () => {
+        state.yaw = 0;
+        state.pitch = 0;
+        state.yawOffset = -state.deviceAlpha;
+        showToast('View recentered');
+      });
+
+      btnSound.addEventListener('click', () => {
+        state.soundOn = !state.soundOn;
+        btnSound.textContent = state.soundOn ? 'Sound: On' : 'Sound: Off';
+        btnSound.classList.toggle('active', state.soundOn);
+        if (state.soundOn) initAudio();
+      });
+
+      btnReset.addEventListener('click', resetCrystals);
+
+      ipdSlider.addEventListener('input', (e) => {
+        state.ipd = parseFloat(e.target.value);
+        stereoCam.eyeSep = state.ipd;
+      });
+
+      themeButtons.neon.addEventListener('click', () => applyTheme('neon'));
+      themeButtons.dusk.addEventListener('click', () => applyTheme('dusk'));
+      themeButtons.aurora.addEventListener('click', () => applyTheme('aurora'));
+
+      // --- Resize ---
+      function onResize() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+      window.addEventListener('resize', onResize);
+
+      // --- Raycaster for Gaze Interaction ---
+      const raycaster = new THREE.Raycaster();
+      const centerNDC = new THREE.Vector2(0, 0);
+
+      // --- Main Animation Loop ---
+      const clock = new THREE.Clock();
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const elapsed = clock.getElapsedTime();
+
+        // Update Camera Orientation
+        if (state.gyroActive && state.gyroDetected) {
+          const orient = THREE.MathUtils.degToRad(state.screenOrientation);
+          euler.set(state.deviceBeta, state.deviceAlpha, -state.deviceGamma, 'YXZ');
+          camera.quaternion.setFromEuler(euler);
+          camera.quaternion.multiply(q1);
+          camera.quaternion.multiply(q0.setFromAxisAngle(zee, -orient));
+          if (state.yawOffset !== 0) {
+            yawOffsetQuat.setFromAxisAngle(upVec, state.yawOffset);
+            camera.quaternion.premultiply(yawOffsetQuat);
+          }
+        } else {
+          euler.set(state.pitch, state.yaw, 0, 'YXZ');
+          camera.quaternion.setFromEuler(euler);
+        }
+
+        // Animate Crystals & Rings
+        crystals.forEach((c) => {
+          c.rotation.y += dt * c.userData.spinSpeed;
+          c.rotation.x += dt * 0.35;
+          c.position.y = c.userData.baseY + Math.sin(elapsed * 1.8 + c.userData.phase) * 0.25;
+        });
+
+        halo1.rotation.z += dt * 0.12;
+        halo2.rotation.z -= dt * 0.08;
+        starField.rotation.y += dt * 0.015;
+
+        // Update Particle Bursts
+        for (let i = bursts.length - 1; i >= 0; i--) {
+          const b = bursts[i];
+          b.life -= dt * 1.3;
+          if (b.life <= 0) {
+            scene.remove(b.mesh);
+            b.mesh.geometry.dispose();
+            b.mesh.material.dispose();
+            bursts.splice(i, 1);
+            continue;
+          }
+          const arr = b.mesh.geometry.attributes.position.array;
+          for (let j = 0; j < b.velocities.length; j++) {
+            arr[j * 3] += b.velocities[j].x * dt;
+            arr[j * 3 + 1] += b.velocities[j].y * dt;
+            arr[j * 3 + 2] += b.velocities[j].z * dt;
+          }
+          b.mesh.geometry.attributes.position.needsUpdate = true;
+          b.mesh.material.opacity = b.life;
+        }
+
+        // Gaze Raycast
+        raycaster.setFromCamera(centerNDC, camera);
+        const hits = raycaster.intersectObjects(crystals, false);
+        const hitCrystal = hits.length > 0 && !hits[0].object.userData.activated ? hits[0].object : null;
+
+        if (hitCrystal) {
+          if (state.gazeTarget !== hitCrystal) {
+            state.gazeTarget = hitCrystal;
+            state.gazeProgress = 0;
+          } else {
+            state.gazeProgress += dt / state.gazeDuration;
+            if (state.gazeProgress >= 1) {
+              activateCrystal(hitCrystal);
+              state.gazeTarget = null;
+              state.gazeProgress = 0;
+            }
+          }
+        } else {
+          state.gazeTarget = null;
+          state.gazeProgress = Math.max(0, state.gazeProgress - dt * 3);
+        }
+
+        // Update Reticle UI
+        const dashOffset = 88 * (1 - Math.min(1, state.gazeProgress));
+        for (let i = 0; i < reticles.length; i++) {
+          reticles[i].classList.toggle('gazing', !!hitCrystal);
+          reticleRings[i].style.strokeDashoffset = dashOffset.toFixed(1);
+        }
+
+        // Render Mono or Cardboard Stereo Split-Screen
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+
+        renderer.setScissorTest(false);
+        renderer.clear();
+
+        if (state.vrMode) {
+          camera.updateMatrixWorld();
+          stereoCam.aspect = 0.5;
+          stereoCam.update(camera);
+
+          renderer.setScissorTest(true);
+
+          // Left Eye
+          renderer.setScissor(0, 0, w / 2, h);
+          renderer.setViewport(0, 0, w / 2, h);
+          renderer.render(scene, stereoCam.cameraL);
+
+          // Right Eye
+          renderer.setScissor(w / 2, 0, w / 2, h);
+          renderer.setViewport(w / 2, 0, w / 2, h);
+          renderer.render(scene, stereoCam.cameraR);
+
+          renderer.setScissorTest(false);
+        } else {
+          renderer.setViewport(0, 0, w, h);
+          renderer.render(scene, camera);
+        }
+      }
+
+      window.addEventListener('load', animate);
+    })();
+  </script>
+</body>
+</html>
