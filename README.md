@@ -4,6 +4,7 @@ Multi-app static hosting hub for Cardboard / Irusu VR scenes and web apps on And
 
 ## Live Links
 - **VR Apps Hub:** https://anmolshingare.github.io/cardboard-vr-demo/
+- **Cosmic Horizon — VR Observatory:** https://anmolshingare.github.io/cardboard-vr-demo/apps/cosmic-horizon/
 - **Quick Test Scene:** https://anmolshingare.github.io/cardboard-vr-demo/apps/quick-test-scene/
 
 ## Folder Structure
@@ -13,6 +14,8 @@ Cardboard_VR_Demo/
 ├── .nojekyll                    # Serves all folders directly (faster, no Jekyll filtering)
 ├── apps/
 │   ├── registry.js              # List of VR apps shown on the hub page
+│   ├── cosmic-horizon/
+│   │   └── index.html           # Cosmic Horizon — Cardboard VR Observatory
 │   ├── quick-test-scene/
 │   │   └── index.html           # Cardboard VR Quick Test Scene
 │   └── _template/

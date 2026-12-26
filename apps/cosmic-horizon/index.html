@@ -1,0 +1,1539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cosmic Horizon — Cardboard VR Observatory</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #03040a;
+      color: #f8fafc;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Gaze Reticles (Mono & Stereo) */
+    .reticle {
+      position: fixed;
+      top: 50%;
+      width: 38px;
+      height: 38px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #reticle-mono { left: 50%; }
+    #reticle-left { left: 25%; display: none; }
+    #reticle-right { left: 75%; display: none; }
+
+    body.vr-active #reticle-mono { display: none; }
+    body.vr-active #reticle-left,
+    body.vr-active #reticle-right { display: flex; }
+
+    .reticle svg {
+      width: 38px;
+      height: 38px;
+      transform: rotate(-90deg);
+    }
+
+    .reticle-dot {
+      position: absolute;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.9);
+      box-shadow: 0 0 8px rgba(251, 191, 36, 0.95);
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .reticle.gazing .reticle-dot {
+      transform: scale(1.7);
+      background: #fbbf24;
+    }
+
+    .reticle-ring-bg {
+      fill: none;
+      stroke: rgba(255, 255, 255, 0.22);
+      stroke-width: 2.2;
+    }
+
+    .reticle-ring-fg {
+      fill: none;
+      stroke: #fbbf24;
+      stroke-width: 3;
+      stroke-linecap: round;
+      stroke-dasharray: 94.25;
+      stroke-dashoffset: 94.25;
+    }
+
+    /* Gaze Target Label (Visible in both Mono & Stereo eyes) */
+    .gaze-label {
+      position: fixed;
+      top: calc(50% + 30px);
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: 22;
+      background: rgba(6, 10, 24, 0.78);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fef3c7;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+
+    .gaze-label.visible { opacity: 1; }
+    #label-mono { left: 50%; }
+    #label-left { left: 25%; display: none; }
+    #label-right { left: 75%; display: none; }
+
+    body.vr-active #label-mono { display: none; }
+    body.vr-active #label-left,
+    body.vr-active #label-right { display: block; }
+
+    /* VR Center Divider */
+    #vr-divider {
+      display: none;
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: rgba(255, 255, 255, 0.22);
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: 25;
+    }
+
+    body.vr-active #vr-divider { display: block; }
+
+    /* Exit VR Button */
+    #btn-exit-vr {
+      display: none;
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 45;
+      background: rgba(9, 13, 28, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      color: #f8fafc;
+      padding: 7px 16px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      backdrop-filter: blur(8px);
+      cursor: pointer;
+    }
+
+    body.vr-active #btn-exit-vr { display: block; }
+
+    /* HUD Overlay */
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 14px;
+      transition: opacity 0.25s ease;
+    }
+
+    body.vr-active #hud {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .top-left {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .hub-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: 12px;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .hub-link:hover {
+      background: rgba(30, 41, 59, 0.95);
+      border-color: rgba(251, 191, 36, 0.6);
+      color: #fef3c7;
+    }
+
+    .brand-pill {
+      display: flex;
+      flex-direction: column;
+      background: rgba(10, 15, 32, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 12px;
+      padding: 7px 13px;
+    }
+
+    .brand-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #f8fafc;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: #94a3b8;
+    }
+
+    .status-group {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(10, 15, 32, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f59e0b;
+    }
+
+    .dot.active {
+      background: #22c55e;
+      box-shadow: 0 0 8px #22c55e;
+    }
+
+    /* Bottom Dock */
+    .bottom-dock {
+      pointer-events: auto;
+      align-self: center;
+      width: 100%;
+      max-width: 720px;
+      background: rgba(9, 13, 28, 0.82);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 18px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .dock-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(30, 41, 59, 0.88);
+      color: #f1f5f9;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    button:hover {
+      background: rgba(51, 65, 85, 0.95);
+      border-color: rgba(148, 163, 184, 0.5);
+    }
+
+    button:active { transform: scale(0.97); }
+
+    button.active {
+      background: rgba(251, 191, 36, 0.2);
+      border-color: #fbbf24;
+      color: #fde68a;
+    }
+
+    #btn-vr {
+      background: linear-gradient(135deg, #f59e0b, #ec4899 60%, #6366f1);
+      border-color: rgba(255, 255, 255, 0.3);
+      color: #ffffff;
+      padding: 9px 16px;
+      font-size: 13px;
+      box-shadow: 0 4px 18px rgba(236, 72, 153, 0.35);
+    }
+
+    #btn-vr:hover { filter: brightness(1.08); }
+
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+
+    .slider-wrap input[type="range"] {
+      width: 96px;
+      accent-color: #fbbf24;
+      cursor: pointer;
+    }
+
+    .hint-text {
+      font-size: 11px;
+      color: #94a3b8;
+      line-height: 1.4;
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      top: 68px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: rgba(9, 13, 28, 0.92);
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      color: #fef3c7;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      z-index: 50;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      text-align: center;
+      max-width: 90vw;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (max-width: 560px) {
+      .brand-sub { display: none; }
+      .bottom-dock { padding: 10px; }
+      button, .hub-link { padding: 7px 10px; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Reticles -->
+  <div id="reticle-mono" class="reticle">
+    <svg viewBox="0 0 38 38">
+      <circle class="reticle-ring-bg" cx="19" cy="19" r="15"></circle>
+      <circle class="reticle-ring-fg" cx="19" cy="19" r="15"></circle>
+    </svg>
+    <div class="reticle-dot"></div>
+  </div>
+  <div id="reticle-left" class="reticle">
+    <svg viewBox="0 0 38 38">
+      <circle class="reticle-ring-bg" cx="19" cy="19" r="15"></circle>
+      <circle class="reticle-ring-fg" cx="19" cy="19" r="15"></circle>
+    </svg>
+    <div class="reticle-dot"></div>
+  </div>
+  <div id="reticle-right" class="reticle">
+    <svg viewBox="0 0 38 38">
+      <circle class="reticle-ring-bg" cx="19" cy="19" r="15"></circle>
+      <circle class="reticle-ring-fg" cx="19" cy="19" r="15"></circle>
+    </svg>
+    <div class="reticle-dot"></div>
+  </div>
+
+  <!-- Gaze Labels -->
+  <div id="label-mono" class="gaze-label"></div>
+  <div id="label-left" class="gaze-label"></div>
+  <div id="label-right" class="gaze-label"></div>
+
+  <div id="vr-divider"></div>
+  <button id="btn-exit-vr" type="button">Exit VR</button>
+  <div id="toast"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="top-bar">
+      <div class="top-left">
+        <a href="../../" class="hub-link">&larr; Back to Hub</a>
+        <div class="brand-pill">
+          <div class="brand-title">Cosmic Horizon Observatory</div>
+          <div class="brand-sub">Gaze at the black hole, planets &amp; portal in 360&deg;</div>
+        </div>
+      </div>
+
+      <div class="status-group">
+        <div class="pill">
+          <span id="gyro-dot" class="dot"></span>
+          <span id="gyro-label">Gyro: Drag to Look</span>
+        </div>
+        <div class="pill">
+          <span>Discovered:</span>
+          <span id="score-val">0 / 5</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="dock-row">
+        <div class="btn-group">
+          <button id="btn-vr" type="button">Enter Cardboard VR</button>
+          <button id="btn-gyro" type="button">Enable Gyro</button>
+          <button id="btn-recenter" type="button">Recenter</button>
+          <button id="btn-sound" type="button" class="active">Audio: On</button>
+        </div>
+        <div class="slider-wrap">
+          <label for="ipd-slider">Eye Sep</label>
+          <input id="ipd-slider" type="range" min="0.030" max="0.090" step="0.004" value="0.064" />
+          <span id="ipd-val">64mm</span>
+        </div>
+      </div>
+
+      <div class="dock-row">
+        <div class="btn-group">
+          <button id="sector-0" type="button" class="active">Gargantua Gold</button>
+          <button id="sector-1" type="button">Orion Violet</button>
+          <button id="sector-2" type="button">Emerald Pulsar</button>
+        </div>
+        <div class="hint-text">
+          Stare 1.1s (or tap screen/trigger) on any celestial body to activate.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // --- State ---
+      const state = {
+        vrMode: false,
+        gyroActive: false,
+        gyroDetected: false,
+        soundOn: true,
+        ipd: 0.064,
+        sectorIdx: 0,
+        discovered: new Set(),
+        // Look state
+        yaw: 0,
+        pitch: 0.04,
+        yawOffset: 0,
+        isDragging: false,
+        lastX: 0,
+        lastY: 0,
+        deviceAlpha: 0,
+        deviceBeta: 0,
+        deviceGamma: 0,
+        screenOrientation: 0,
+        // Gaze state
+        gazeTarget: null,
+        gazeProgress: 0,
+        gazeDuration: 1.1,
+        gazeCooldown: 0,
+        // Dynamic FX timers
+        blackHolePulse: 0,
+        saturniaFlare: 0,
+        pulsarSweep: 0,
+        exoAurora: 0,
+        portalSurge: 0
+      };
+
+      const SECTORS = [
+        {
+          name: 'Gargantua Gold',
+          bg: 0x03040a,
+          fog: 0x050611,
+          deckGlow: 0xf59e0b,
+          nebulaA: '#f59e0b',
+          nebulaB: '#7c3aed',
+          nebulaC: '#0ea5e9',
+          bhCore: 0xffb347,
+          bhOuter: 0xea580c,
+          lightA: 0xf59e0b,
+          lightB: 0x6366f1
+        },
+        {
+          name: 'Orion Violet',
+          bg: 0x060312,
+          fog: 0x09051a,
+          deckGlow: 0xc084fc,
+          nebulaA: '#ec4899',
+          nebulaB: '#6366f1',
+          nebulaC: '#38bdf8',
+          bhCore: 0xf472b6,
+          bhOuter: 0x8b5cf6,
+          lightA: 0xec4899,
+          lightB: 0x38bdf8
+        },
+        {
+          name: 'Emerald Pulsar',
+          bg: 0x020b0e,
+          fog: 0x031318,
+          deckGlow: 0x2dd4bf,
+          nebulaA: '#10b981',
+          nebulaB: '#0284c7',
+          nebulaC: '#a78bfa',
+          bhCore: 0x5eead4,
+          bhOuter: 0x0ea5e9,
+          lightA: 0x10b981,
+          lightB: 0x38bdf8
+        }
+      ];
+
+      // --- DOM Refs ---
+      const container = document.getElementById('canvas-container');
+      const gyroDot = document.getElementById('gyro-dot');
+      const gyroLabel = document.getElementById('gyro-label');
+      const scoreVal = document.getElementById('score-val');
+      const btnVr = document.getElementById('btn-vr');
+      const btnExitVr = document.getElementById('btn-exit-vr');
+      const btnGyro = document.getElementById('btn-gyro');
+      const btnRecenter = document.getElementById('btn-recenter');
+      const btnSound = document.getElementById('btn-sound');
+      const ipdSlider = document.getElementById('ipd-slider');
+      const ipdVal = document.getElementById('ipd-val');
+      const toastEl = document.getElementById('toast');
+
+      const reticles = [
+        document.getElementById('reticle-mono'),
+        document.getElementById('reticle-left'),
+        document.getElementById('reticle-right')
+      ];
+      const reticleRings = reticles.map(function (r) {
+        return r.querySelector('.reticle-ring-fg');
+      });
+      const gazeLabels = [
+        document.getElementById('label-mono'),
+        document.getElementById('label-left'),
+        document.getElementById('label-right')
+      ];
+      const sectorBtns = [
+        document.getElementById('sector-0'),
+        document.getElementById('sector-1'),
+        document.getElementById('sector-2')
+      ];
+
+      const RING_CIRCUMFERENCE = 94.25; // 2 * PI * 15
+
+      // --- Toast ---
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toastEl.classList.remove('show');
+        }, 2600);
+      }
+
+      // --- Procedural Web Audio (Ambient Drone + Cosmic Chimes) ---
+      let audioCtx = null;
+      let droneGain = null;
+      let droneStarted = false;
+
+      function ensureAudio() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(function () {});
+        }
+        if (audioCtx && !droneStarted) {
+          droneStarted = true;
+          droneGain = audioCtx.createGain();
+          droneGain.gain.setValueAtTime(state.soundOn ? 0.045 : 0.0001, audioCtx.currentTime);
+          droneGain.connect(audioCtx.destination);
+
+          const filter = audioCtx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(240, audioCtx.currentTime);
+          filter.connect(droneGain);
+
+          [55, 82.41, 110].forEach(function (freq, idx) {
+            const osc = audioCtx.createOscillator();
+            osc.type = idx === 0 ? 'sine' : 'triangle';
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            const g = audioCtx.createGain();
+            g.gain.setValueAtTime(idx === 0 ? 0.55 : 0.22, audioCtx.currentTime);
+            osc.connect(g);
+            g.connect(filter);
+            osc.start();
+          });
+        }
+      }
+
+      function updateAudioGain() {
+        if (audioCtx && droneGain) {
+          droneGain.gain.setTargetAtTime(state.soundOn ? 0.045 : 0.0001, audioCtx.currentTime, 0.15);
+        }
+      }
+
+      function playCosmicChord(type) {
+        if (!state.soundOn) return;
+        ensureAudio();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        let notes = [261.63, 329.63, 392.0];
+        let wave = 'sine';
+        let dur = 1.1;
+
+        if (type === 'blackhole') {
+          notes = [65.41, 130.81, 196.0, 261.63];
+          wave = 'triangle';
+          dur = 1.6;
+        } else if (type === 'saturnia') {
+          notes = [293.66, 440.0, 587.33, 659.25];
+          wave = 'sine';
+          dur = 1.2;
+        } else if (type === 'pulsar') {
+          notes = [523.25, 659.25, 783.99, 1046.5];
+          wave = 'sine';
+          dur = 0.9;
+        } else if (type === 'exoplanet') {
+          notes = [246.94, 369.99, 493.88, 587.33];
+          wave = 'triangle';
+          dur = 1.3;
+        } else if (type === 'portal') {
+          notes = [329.63, 493.88, 659.25, 987.77];
+          wave = 'sine';
+          dur = 1.4;
+        }
+
+        notes.forEach(function (freq, i) {
+          const osc = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          osc.type = wave;
+          osc.frequency.setValueAtTime(freq, now + i * 0.07);
+          g.gain.setValueAtTime(0.0001, now + i * 0.07);
+          g.gain.exponentialRampToValueAtTime(0.11, now + i * 0.07 + 0.04);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.07 + dur);
+          osc.connect(g);
+          g.connect(audioCtx.destination);
+          osc.start(now + i * 0.07);
+          osc.stop(now + i * 0.07 + dur + 0.05);
+        });
+      }
+
+      // --- Procedural Canvas Textures (Zero External Assets) ---
+      function makeGlowTexture(innerColor, midColor, outerColor) {
+        const c = document.createElement('canvas');
+        c.width = 128;
+        c.height = 128;
+        const ctx = c.getContext('2d');
+        const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 64);
+        grad.addColorStop(0, innerColor);
+        grad.addColorStop(0.35, midColor);
+        grad.addColorStop(1, outerColor);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 128, 128);
+        return new THREE.CanvasTexture(c);
+      }
+
+      function makeBandedPlanetTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 128;
+        const ctx = c.getContext('2d');
+        const bands = [
+          '#2b1d3d', '#4c3563', '#8b5e83', '#d4a373',
+          '#e9c46a', '#c98a5b', '#6d4c7d', '#3a244f',
+          '#7f5a83', '#d4a373', '#4b335e', '#241734'
+        ];
+        const bandH = c.height / bands.length;
+        bands.forEach(function (col, i) {
+          ctx.fillStyle = col;
+          ctx.fillRect(0, i * bandH, c.width, bandH + 1);
+        });
+        // Subtle storm swirl
+        ctx.fillStyle = 'rgba(255, 232, 180, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(150, 58, 22, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        return new THREE.CanvasTexture(c);
+      }
+
+      const glowTexGold = makeGlowTexture('rgba(255,245,210,1)', 'rgba(245,158,11,0.55)', 'rgba(0,0,0,0)');
+      const glowTexCyan = makeGlowTexture('rgba(224,250,255,1)', 'rgba(56,189,248,0.55)', 'rgba(0,0,0,0)');
+      const glowTexNebula = makeGlowTexture('rgba(255,255,255,0.42)', 'rgba(255,255,255,0.12)', 'rgba(0,0,0,0)');
+      const softDotTex = makeGlowTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0.55)', 'rgba(0,0,0,0)');
+      const planetTex = makeBandedPlanetTexture();
+
+      // --- Three.js Setup ---
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(SECTORS[0].bg);
+      scene.fog = new THREE.FogExp2(SECTORS[0].fog, 0.0085);
+
+      const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 220);
+      camera.position.set(0, 1.65, 0);
+
+      const stereoCam = new THREE.StereoCamera();
+      stereoCam.eyeSep = state.ipd;
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.autoClear = false;
+      container.appendChild(renderer.domElement);
+
+      // Lights
+      const ambientLight = new THREE.AmbientLight(0xdbeafe, 0.55);
+      scene.add(ambientLight);
+
+      const lightA = new THREE.PointLight(SECTORS[0].lightA, 2.2, 65);
+      lightA.position.set(0, 8, -14);
+      scene.add(lightA);
+
+      const lightB = new THREE.PointLight(SECTORS[0].lightB, 1.6, 65);
+      lightB.position.set(12, 6, 12);
+      scene.add(lightB);
+
+      // --- 1. Foreground Comfort Observatory Deck (Grounds VR Vision) ---
+      const deckGroup = new THREE.Group();
+      const deckMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.2, 3.5, 0.16, 6),
+        new THREE.MeshStandardMaterial({
+          color: 0x0b1224,
+          roughness: 0.3,
+          metalness: 0.75,
+          transparent: true,
+          opacity: 0.82
+        })
+      );
+      deckMesh.position.y = -0.08;
+      deckGroup.add(deckMesh);
+
+      const deckRimMat = new THREE.MeshBasicMaterial({ color: SECTORS[0].deckGlow, side: THREE.DoubleSide });
+      const deckRim = new THREE.Mesh(new THREE.RingGeometry(3.12, 3.24, 6), deckRimMat);
+      deckRim.rotation.x = -Math.PI / 2;
+      deckRim.position.y = 0.015;
+      deckGroup.add(deckRim);
+
+      const deckInnerRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.5, 1.54, 48),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+      );
+      deckInnerRing.rotation.x = -Math.PI / 2;
+      deckInnerRing.position.y = 0.012;
+      deckGroup.add(deckInnerRing);
+
+      // 6 subtle corner pylons for close-range 3D parallax
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2 + Math.PI / 6;
+        const pylon = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.04, 0.07, 0.85, 6),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.25 })
+        );
+        pylon.position.set(Math.cos(ang) * 3.05, 0.42, Math.sin(ang) * 3.05);
+        deckGroup.add(pylon);
+
+        const cap = new THREE.Mesh(
+          new THREE.SphereGeometry(0.065, 10, 10),
+          deckRimMat
+        );
+        cap.position.set(Math.cos(ang) * 3.05, 0.88, Math.sin(ang) * 3.05);
+        deckGroup.add(cap);
+      }
+      scene.add(deckGroup);
+
+      // --- 2. Deep-Space Starfield & Near Parallax Dust ---
+      function createStarLayer(count, minR, maxR, size, opacity) {
+        const pos = new Float32Array(count * 3);
+        const col = new Float32Array(count * 3);
+        const palette = [
+          new THREE.Color(0xffffff),
+          new THREE.Color(0xbfdbfe),
+          new THREE.Color(0xfef3c7),
+          new THREE.Color(0xe9d5ff)
+        ];
+        for (let i = 0; i < count; i++) {
+          const r = minR + Math.random() * (maxR - minR);
+          const u = Math.random() * 2 - 1;
+          const theta = Math.random() * Math.PI * 2;
+          const sq = Math.sqrt(1 - u * u);
+          pos[i * 3] = r * sq * Math.cos(theta);
+          pos[i * 3 + 1] = r * u;
+          pos[i * 3 + 2] = r * sq * Math.sin(theta);
+          const c = palette[i % palette.length];
+          col[i * 3] = c.r;
+          col[i * 3 + 1] = c.g;
+          col[i * 3 + 2] = c.b;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        const mat = new THREE.PointsMaterial({
+          size: size * 1.9,
+          map: softDotTex,
+          vertexColors: true,
+          transparent: true,
+          opacity: opacity,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        return new THREE.Points(geo, mat);
+      }
+
+      const farStars = createStarLayer(1400, 48, 120, 0.42, 0.9);
+      const midDust = createStarLayer(240, 5, 22, 0.09, 0.65);
+      scene.add(farStars);
+      scene.add(midDust);
+
+      // --- 3. Volumetric Nebula Clouds (360° Background) ---
+      const nebulaSprites = [];
+      const nebulaCoords = [
+        [-28, 14, -36, 34, 0], [32, 18, -28, 38, 1], [0, 26, 32, 42, 2],
+        [-34, -6, 20, 32, 1], [34, -8, 18, 36, 0], [8, 10, -44, 40, 2]
+      ];
+      nebulaCoords.forEach(function (cfg) {
+        const mat = new THREE.SpriteMaterial({
+          map: glowTexNebula,
+          color: new THREE.Color(cfg[4] === 0 ? SECTORS[0].nebulaA : cfg[4] === 1 ? SECTORS[0].nebulaB : SECTORS[0].nebulaC),
+          transparent: true,
+          opacity: 0.45,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const sp = new THREE.Sprite(mat);
+        sp.position.set(cfg[0], cfg[1], cfg[2]);
+        sp.scale.set(cfg[3], cfg[3], 1);
+        sp.userData.slot = cfg[4];
+        scene.add(sp);
+        nebulaSprites.push(sp);
+      });
+
+      // --- Interactive Targets Registry ---
+      const interactiveTargets = [];
+      const shockwaves = [];
+
+      function spawnShockwave(pos, colorHex, maxScale) {
+        const mesh = new THREE.Mesh(
+          new THREE.RingGeometry(0.9, 1.12, 48),
+          new THREE.MeshBasicMaterial({
+            color: colorHex,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+          })
+        );
+        mesh.position.copy(pos);
+        mesh.lookAt(camera.position);
+        scene.add(mesh);
+        shockwaves.push({ mesh: mesh, life: 1.0, maxScale: maxScale || 7.5 });
+      }
+
+      // === CELESTIAL BODY 1: GARGANTUA BLACK HOLE (Front, Z = -15) ===
+      const bhGroup = new THREE.Group();
+      bhGroup.position.set(0, 3.8, -15);
+      scene.add(bhGroup);
+
+      const eventHorizon = new THREE.Mesh(
+        new THREE.SphereGeometry(2.15, 32, 32),
+        new THREE.MeshBasicMaterial({ color: 0x000000 })
+      );
+      eventHorizon.userData = { id: 'blackhole', title: 'Gargantua Singularity — Gaze to Pulse' };
+      bhGroup.add(eventHorizon);
+      interactiveTargets.push(eventHorizon);
+
+      // Accretion Disk (Horizontally tilted swirling particle ring)
+      const diskCount = 1200;
+      const diskPos = new Float32Array(diskCount * 3);
+      const diskCol = new Float32Array(diskCount * 3);
+      const cCore = new THREE.Color(SECTORS[0].bhCore);
+      const cOuter = new THREE.Color(SECTORS[0].bhOuter);
+      for (let i = 0; i < diskCount; i++) {
+        const t = Math.random();
+        const r = 2.6 + t * 4.4;
+        const a = Math.random() * Math.PI * 2;
+        diskPos[i * 3] = Math.cos(a) * r;
+        diskPos[i * 3 + 1] = (Math.random() - 0.5) * 0.22 * (1 - t * 0.5);
+        diskPos[i * 3 + 2] = Math.sin(a) * r;
+        const col = cCore.clone().lerp(cOuter, t);
+        diskCol[i * 3] = col.r;
+        diskCol[i * 3 + 1] = col.g;
+        diskCol[i * 3 + 2] = col.b;
+      }
+      const diskGeo = new THREE.BufferGeometry();
+      diskGeo.setAttribute('position', new THREE.Float32BufferAttribute(diskPos, 3));
+      diskGeo.setAttribute('color', new THREE.Float32BufferAttribute(diskCol, 3));
+      const diskMat = new THREE.PointsMaterial({
+        size: 0.42,
+        map: softDotTex,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const accretionDisk = new THREE.Points(diskGeo, diskMat);
+      accretionDisk.rotation.x = 0.34;
+      accretionDisk.rotation.z = -0.14;
+      bhGroup.add(accretionDisk);
+
+      // Relativistic Lensing Halo Ring (vertical photon ring)
+      const photonRingMat = new THREE.MeshBasicMaterial({
+        color: SECTORS[0].bhCore,
+        transparent: true,
+        opacity: 0.8,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide
+      });
+      const photonRing = new THREE.Mesh(new THREE.TorusGeometry(2.38, 0.09, 16, 64), photonRingMat);
+      bhGroup.add(photonRing);
+
+      const bhGlowSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTexGold,
+        color: SECTORS[0].bhCore,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      }));
+      bhGlowSprite.scale.set(11.5, 11.5, 1);
+      bhGroup.add(bhGlowSprite);
+
+      // === CELESTIAL BODY 2: SATURNIA RINGED GAS GIANT (Front-Right) ===
+      const satGroup = new THREE.Group();
+      satGroup.position.set(11.5, 3.2, -5.5);
+      scene.add(satGroup);
+
+      const satPlanet = new THREE.Mesh(
+        new THREE.SphereGeometry(1.75, 32, 24),
+        new THREE.MeshStandardMaterial({ map: planetTex, roughness: 0.65, metalness: 0.1 })
+      );
+      satPlanet.userData = { id: 'saturnia', title: 'Saturnia Rings — Gaze for Resonance' };
+      satGroup.add(satPlanet);
+      interactiveTargets.push(satPlanet);
+
+      const satRingMat = new THREE.MeshBasicMaterial({
+        color: 0xfde68a,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.65
+      });
+      const satRing1 = new THREE.Mesh(new THREE.RingGeometry(2.25, 3.1, 48), satRingMat);
+      satRing1.rotation.x = Math.PI / 2.4;
+      satRing1.rotation.y = 0.25;
+      satGroup.add(satRing1);
+
+      const satRing2 = new THREE.Mesh(
+        new THREE.RingGeometry(3.25, 3.7, 48),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.42 })
+      );
+      satRing2.rotation.x = Math.PI / 2.4;
+      satRing2.rotation.y = 0.25;
+      satGroup.add(satRing2);
+
+      // === CELESTIAL BODY 3: VELA PULSAR NEUTRON STAR (Front-Left) ===
+      const pulsarGroup = new THREE.Group();
+      pulsarGroup.position.set(-11.0, 4.1, -6.0);
+      scene.add(pulsarGroup);
+
+      const pulsarCore = new THREE.Mesh(
+        new THREE.SphereGeometry(0.95, 24, 24),
+        new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
+      );
+      pulsarCore.userData = { id: 'pulsar', title: 'Vela Pulsar — Gaze for Beacon Sweep' };
+      pulsarGroup.add(pulsarCore);
+      interactiveTargets.push(pulsarCore);
+
+      const pulsarGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTexCyan,
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      }));
+      pulsarGlow.scale.set(5.5, 5.5, 1);
+      pulsarGroup.add(pulsarGlow);
+
+      const jetMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.45,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const jetPivot = new THREE.Group();
+      const jetTop = new THREE.Mesh(new THREE.ConeGeometry(0.85, 6.2, 20, 1, true), jetMat);
+      jetTop.position.y = 3.2;
+      jetTop.rotation.x = Math.PI;
+      jetPivot.add(jetTop);
+
+      const jetBot = new THREE.Mesh(new THREE.ConeGeometry(0.85, 6.2, 20, 1, true), jetMat);
+      jetBot.position.y = -3.2;
+      jetPivot.add(jetBot);
+      jetPivot.rotation.z = 0.45;
+      pulsarGroup.add(jetPivot);
+
+      // === CELESTIAL BODY 4: CRYSTAL EXOPLANET (Rear-Left) ===
+      const exoGroup = new THREE.Group();
+      exoGroup.position.set(-8.5, 2.7, 9.0);
+      scene.add(exoGroup);
+
+      const exoCore = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(1.45, 1),
+        new THREE.MeshStandardMaterial({
+          color: 0x10b981,
+          emissive: 0x065f46,
+          emissiveIntensity: 0.5,
+          roughness: 0.25,
+          metalness: 0.65,
+          flatShading: true
+        })
+      );
+      exoCore.userData = { id: 'exoplanet', title: 'Crystal Exoplanet — Gaze for Aurora' };
+      exoGroup.add(exoCore);
+      interactiveTargets.push(exoCore);
+
+      const exoAuroraRing = new THREE.Mesh(
+        new THREE.TorusGeometry(2.05, 0.08, 12, 48),
+        new THREE.MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending })
+      );
+      exoAuroraRing.rotation.x = Math.PI / 3;
+      exoGroup.add(exoAuroraRing);
+
+      const moonPivot = new THREE.Group();
+      const moonMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.35, 16, 16),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 })
+      );
+      moonMesh.position.set(2.8, 0.3, 0);
+      moonPivot.add(moonMesh);
+      exoGroup.add(moonPivot);
+
+      // === CELESTIAL BODY 5: COSMIC SECTOR PORTAL (Rear-Right) ===
+      const portalGroup = new THREE.Group();
+      portalGroup.position.set(8.5, 3.0, 9.0);
+      portalGroup.lookAt(0, 1.65, 0);
+      scene.add(portalGroup);
+
+      const portalRingOuter = new THREE.Mesh(
+        new THREE.TorusGeometry(2.1, 0.14, 14, 48),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.55, metalness: 0.8, roughness: 0.2 })
+      );
+      portalGroup.add(portalRingOuter);
+
+      const portalRingInner = new THREE.Mesh(
+        new THREE.TorusGeometry(1.65, 0.09, 12, 40),
+        new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.85 })
+      );
+      portalGroup.add(portalRingInner);
+
+      const portalVortex = new THREE.Mesh(
+        new THREE.CircleGeometry(1.58, 36),
+        new THREE.MeshBasicMaterial({
+          color: 0x7c3aed,
+          transparent: true,
+          opacity: 0.45,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending
+        })
+      );
+      portalVortex.userData = { id: 'portal', title: 'Sector Portal — Gaze to Shift Universe' };
+      portalGroup.add(portalVortex);
+      interactiveTargets.push(portalVortex);
+
+      // --- Sector Theme Switching ---
+      function applySector(idx) {
+        state.sectorIdx = idx % SECTORS.length;
+        const s = SECTORS[state.sectorIdx];
+
+        scene.background.setHex(s.bg);
+        scene.fog.color.setHex(s.fog);
+        deckRimMat.color.setHex(s.deckGlow);
+        lightA.color.setHex(s.lightA);
+        lightB.color.setHex(s.lightB);
+        photonRingMat.color.setHex(s.bhCore);
+        bhGlowSprite.material.color.setHex(s.bhCore);
+
+        // Recolor accretion disk particles smoothly
+        const colAttr = diskGeo.attributes.color;
+        const c1 = new THREE.Color(s.bhCore);
+        const c2 = new THREE.Color(s.bhOuter);
+        for (let i = 0; i < diskCount; i++) {
+          const t = (i % 100) / 100;
+          const col = c1.clone().lerp(c2, t);
+          colAttr.setXYZ(i, col.r, col.g, col.b);
+        }
+        colAttr.needsUpdate = true;
+
+        nebulaSprites.forEach(function (sp) {
+          const hex = sp.userData.slot === 0 ? s.nebulaA : sp.userData.slot === 1 ? s.nebulaB : s.nebulaC;
+          sp.material.color.set(hex);
+        });
+
+        sectorBtns.forEach(function (b, i) {
+          b.classList.toggle('active', i === state.sectorIdx);
+        });
+      }
+
+      // --- Trigger Celestial Action ---
+      function triggerCelestial(mesh) {
+        if (!mesh || !mesh.userData || !mesh.userData.id) return;
+        const id = mesh.userData.id;
+        state.discovered.add(id);
+        scoreVal.textContent = state.discovered.size + ' / 5';
+        state.gazeCooldown = 1.4;
+
+        const worldPos = new THREE.Vector3();
+        mesh.getWorldPosition(worldPos);
+
+        if (id === 'blackhole') {
+          state.blackHolePulse = 1.0;
+          spawnShockwave(worldPos, SECTORS[state.sectorIdx].bhCore, 11.5);
+          playCosmicChord('blackhole');
+          showToast('Gravitational Pulse Released!');
+        } else if (id === 'saturnia') {
+          state.saturniaFlare = 1.0;
+          spawnShockwave(worldPos, 0xfde68a, 8.0);
+          playCosmicChord('saturnia');
+          showToast('Saturnia Ring Resonance Activated!');
+        } else if (id === 'pulsar') {
+          state.pulsarSweep = 1.0;
+          spawnShockwave(worldPos, 0x38bdf8, 8.5);
+          playCosmicChord('pulsar');
+          showToast('Vela Pulsar Beacon Fired!');
+        } else if (id === 'exoplanet') {
+          state.exoAurora = 1.0;
+          spawnShockwave(worldPos, 0x5eead4, 7.0);
+          playCosmicChord('exoplanet');
+          showToast('Crystal Exoplanet Aurora Awakened!');
+        } else if (id === 'portal') {
+          state.portalSurge = 1.0;
+          const nextIdx = (state.sectorIdx + 1) % SECTORS.length;
+          applySector(nextIdx);
+          spawnShockwave(worldPos, 0xc084fc, 8.5);
+          playCosmicChord('portal');
+          showToast('Warped to ' + SECTORS[nextIdx].name + '!');
+        }
+      }
+
+      // --- DeviceOrientation (Gyroscope) Math ---
+      const zee = new THREE.Vector3(0, 0, 1);
+      const upVec = new THREE.Vector3(0, 1, 0);
+      const euler = new THREE.Euler();
+      const q0 = new THREE.Quaternion();
+      const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+      const yawOffsetQuat = new THREE.Quaternion();
+
+      function updateScreenOrientation() {
+        if (screen.orientation && typeof screen.orientation.angle === 'number') {
+          state.screenOrientation = screen.orientation.angle;
+        } else if (typeof window.orientation === 'number') {
+          state.screenOrientation = window.orientation;
+        } else {
+          state.screenOrientation = 0;
+        }
+      }
+      updateScreenOrientation();
+      window.addEventListener('orientationchange', updateScreenOrientation);
+      if (screen.orientation && screen.orientation.addEventListener) {
+        screen.orientation.addEventListener('change', updateScreenOrientation);
+      }
+
+      function onDeviceOrientation(e) {
+        if (e.alpha === null || e.beta === null || e.gamma === null) return;
+        if (!state.gyroDetected) {
+          state.gyroDetected = true;
+          state.gyroActive = true;
+          gyroDot.classList.add('active');
+          gyroLabel.textContent = 'Gyro: Active (Live)';
+          btnGyro.classList.add('active');
+          btnGyro.textContent = 'Gyro: On';
+        }
+        state.deviceAlpha = THREE.MathUtils.degToRad(e.alpha);
+        state.deviceBeta = THREE.MathUtils.degToRad(e.beta);
+        state.deviceGamma = THREE.MathUtils.degToRad(e.gamma);
+      }
+
+      function enableGyro() {
+        ensureAudio();
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          DeviceOrientationEvent.requestPermission()
+            .then(function (res) {
+              if (res === 'granted') {
+                window.addEventListener('deviceorientation', onDeviceOrientation, true);
+                state.gyroActive = true;
+                showToast('Gyroscope enabled');
+              } else {
+                showToast('Gyro permission denied — drag to look');
+              }
+            })
+            .catch(function () { showToast('Gyro unavailable — drag to look'); });
+        } else if ('DeviceOrientationEvent' in window) {
+          window.addEventListener('deviceorientation', onDeviceOrientation, true);
+          state.gyroActive = true;
+          if (!state.gyroDetected) showToast('Waiting for phone gyroscope...');
+        } else {
+          showToast('No gyroscope detected — drag to look');
+        }
+      }
+
+      // Auto-attach passive listener on Android Chrome
+      if ('DeviceOrientationEvent' in window && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+        window.addEventListener('deviceorientation', onDeviceOrientation, true);
+      }
+
+      // --- Pointer Drag Look + Tap Shortcut ---
+      const domEl = renderer.domElement;
+      let dragDistance = 0;
+
+      domEl.addEventListener('pointerdown', function (e) {
+        ensureAudio();
+        state.isDragging = true;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        dragDistance = 0;
+      });
+
+      window.addEventListener('pointermove', function (e) {
+        if (!state.isDragging) return;
+        const dx = e.clientX - state.lastX;
+        const dy = e.clientY - state.lastY;
+        dragDistance += Math.abs(dx) + Math.abs(dy);
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+
+        if (state.gyroActive && state.gyroDetected) {
+          state.yawOffset += dx * 0.004;
+        } else {
+          state.yaw += dx * 0.0042;
+          state.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, state.pitch + dy * 0.0042));
+        }
+      });
+
+      window.addEventListener('pointerup', function () {
+        state.isDragging = false;
+      });
+
+      domEl.addEventListener('click', function () {
+        ensureAudio();
+        if (dragDistance < 10 && state.gazeTarget && state.gazeCooldown <= 0) {
+          triggerCelestial(state.gazeTarget);
+          state.gazeProgress = 0;
+        }
+      });
+
+      // --- VR Mode Toggle ---
+      function setVrMode(enabled) {
+        ensureAudio();
+        state.vrMode = enabled;
+        document.body.classList.toggle('vr-active', enabled);
+
+        if (enabled) {
+          enableGyro();
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+          if (document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().catch(function () {});
+          }
+          if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(function () {});
+          }
+          showToast('Cardboard VR active — place Moto in Irusu headset');
+        } else {
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+          if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(function () {});
+          }
+        }
+        onResize();
+      }
+
+      // --- Button Events ---
+      btnVr.addEventListener('click', function () { setVrMode(true); });
+      btnExitVr.addEventListener('click', function () { setVrMode(false); });
+
+      btnGyro.addEventListener('click', function () {
+        if (state.gyroActive && state.gyroDetected) {
+          state.gyroActive = false;
+          gyroDot.classList.remove('active');
+          gyroLabel.textContent = 'Gyro: Drag to Look';
+          btnGyro.classList.remove('active');
+          btnGyro.textContent = 'Enable Gyro';
+          showToast('Switched to touch/mouse drag');
+        } else {
+          enableGyro();
+        }
+      });
+
+      btnRecenter.addEventListener('click', function () {
+        state.yaw = 0;
+        state.pitch = 0.04;
+        state.yawOffset = -state.deviceAlpha;
+        showToast('View recentered toward Gargantua');
+      });
+
+      btnSound.addEventListener('click', function () {
+        state.soundOn = !state.soundOn;
+        btnSound.textContent = state.soundOn ? 'Audio: On' : 'Audio: Off';
+        btnSound.classList.toggle('active', state.soundOn);
+        if (state.soundOn) ensureAudio();
+        updateAudioGain();
+      });
+
+      ipdSlider.addEventListener('input', function (e) {
+        state.ipd = parseFloat(e.target.value);
+        stereoCam.eyeSep = state.ipd;
+        ipdVal.textContent = Math.round(state.ipd * 1000) + 'mm';
+      });
+
+      sectorBtns.forEach(function (btn, idx) {
+        btn.addEventListener('click', function () {
+          ensureAudio();
+          applySector(idx);
+          showToast('Sector: ' + SECTORS[idx].name);
+        });
+      });
+
+      // --- Resize ---
+      function onResize() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+      window.addEventListener('resize', onResize);
+
+      // --- Gaze Raycasting ---
+      const raycaster = new THREE.Raycaster();
+      const centerNDC = new THREE.Vector2(0, 0);
+
+      // --- Animation Loop ---
+      const clock = new THREE.Clock();
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const elapsed = clock.getElapsedTime();
+
+        // 1. Update Camera Orientation (Comfort-friendly, no horizon roll drift)
+        if (state.gyroActive && state.gyroDetected) {
+          const orient = THREE.MathUtils.degToRad(state.screenOrientation);
+          euler.set(state.deviceBeta, state.deviceAlpha, -state.deviceGamma, 'YXZ');
+          camera.quaternion.setFromEuler(euler);
+          camera.quaternion.multiply(q1);
+          camera.quaternion.multiply(q0.setFromAxisAngle(zee, -orient));
+          if (state.yawOffset !== 0) {
+            yawOffsetQuat.setFromAxisAngle(upVec, state.yawOffset);
+            camera.quaternion.premultiply(yawOffsetQuat);
+          }
+        } else {
+          euler.set(state.pitch, state.yaw, 0, 'YXZ');
+          camera.quaternion.setFromEuler(euler);
+        }
+
+        // 2. Animate Cosmic Bodies
+        // Black hole accretion disk & pulse
+        const bhSpeed = 0.28 + state.blackHolePulse * 1.8;
+        accretionDisk.rotation.y -= dt * bhSpeed;
+        photonRing.lookAt(camera.position);
+        const glowScale = 11.5 + Math.sin(elapsed * 1.5) * 0.4 + state.blackHolePulse * 4.0;
+        bhGlowSprite.scale.set(glowScale, glowScale, 1);
+        if (state.blackHolePulse > 0) state.blackHolePulse = Math.max(0, state.blackHolePulse - dt * 0.65);
+
+        // Saturnia
+        satPlanet.rotation.y += dt * (0.14 + state.saturniaFlare * 1.1);
+        satRing1.rotation.z += dt * (0.12 + state.saturniaFlare * 0.9);
+        satRingMat.opacity = 0.65 + state.saturniaFlare * 0.35;
+        if (state.saturniaFlare > 0) state.saturniaFlare = Math.max(0, state.saturniaFlare - dt * 0.6);
+
+        // Pulsar
+        jetPivot.rotation.y += dt * (1.2 + state.pulsarSweep * 4.5);
+        jetMat.opacity = 0.42 + state.pulsarSweep * 0.5;
+        const pScale = 5.5 + Math.sin(elapsed * 6) * 0.3 + state.pulsarSweep * 3.5;
+        pulsarGlow.scale.set(pScale, pScale, 1);
+        if (state.pulsarSweep > 0) state.pulsarSweep = Math.max(0, state.pulsarSweep - dt * 0.65);
+
+        // Exoplanet
+        exoCore.rotation.y += dt * (0.2 + state.exoAurora * 1.2);
+        exoCore.material.emissiveIntensity = 0.5 + state.exoAurora * 0.9;
+        exoAuroraRing.rotation.z -= dt * (0.4 + state.exoAurora * 2.0);
+        moonPivot.rotation.y += dt * 0.55;
+        if (state.exoAurora > 0) state.exoAurora = Math.max(0, state.exoAurora - dt * 0.6);
+
+        // Portal
+        portalRingOuter.rotation.z += dt * (0.35 + state.portalSurge * 2.2);
+        portalRingInner.rotation.z -= dt * (0.65 + state.portalSurge * 3.2);
+        portalVortex.material.opacity = 0.42 + Math.sin(elapsed * 2.4) * 0.1 + state.portalSurge * 0.4;
+        if (state.portalSurge > 0) state.portalSurge = Math.max(0, state.portalSurge - dt * 0.7);
+
+        // Gentle space drift
+        farStars.rotation.y += dt * 0.005;
+        midDust.rotation.y -= dt * 0.015;
+
+        // Update Shockwaves
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life -= dt * 0.85;
+          if (sw.life <= 0) {
+            scene.remove(sw.mesh);
+            sw.mesh.geometry.dispose();
+            sw.mesh.material.dispose();
+            shockwaves.splice(i, 1);
+            continue;
+          }
+          const prog = 1 - sw.life;
+          const sc = 1 + prog * sw.maxScale;
+          sw.mesh.scale.set(sc, sc, 1);
+          sw.mesh.material.opacity = sw.life * 0.85;
+          sw.mesh.lookAt(camera.position);
+        }
+
+        // 3. Gaze Raycast
+        if (state.gazeCooldown > 0) state.gazeCooldown = Math.max(0, state.gazeCooldown - dt);
+
+        raycaster.setFromCamera(centerNDC, camera);
+        const hits = raycaster.intersectObjects(interactiveTargets, false);
+        const hitObj = hits.length > 0 ? hits[0].object : null;
+
+        if (hitObj) {
+          const title = hitObj.userData.title || '';
+          for (let i = 0; i < gazeLabels.length; i++) {
+            gazeLabels[i].textContent = title;
+            gazeLabels[i].classList.add('visible');
+          }
+
+          if (state.gazeCooldown <= 0) {
+            if (state.gazeTarget !== hitObj) {
+              state.gazeTarget = hitObj;
+              state.gazeProgress = 0;
+            } else {
+              state.gazeProgress += dt / state.gazeDuration;
+              if (state.gazeProgress >= 1) {
+                triggerCelestial(hitObj);
+                state.gazeProgress = 0;
+              }
+            }
+          }
+        } else {
+          state.gazeTarget = null;
+          state.gazeProgress = Math.max(0, state.gazeProgress - dt * 3.5);
+          for (let i = 0; i < gazeLabels.length; i++) {
+            gazeLabels[i].classList.remove('visible');
+          }
+        }
+
+        const dashOffset = RING_CIRCUMFERENCE * (1 - Math.min(1, state.gazeProgress));
+        for (let i = 0; i < reticles.length; i++) {
+          reticles[i].classList.toggle('gazing', !!hitObj);
+          reticleRings[i].style.strokeDashoffset = dashOffset.toFixed(2);
+        }
+
+        // 4. Render Mono or Side-by-Side Cardboard Stereo
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+
+        renderer.setScissorTest(false);
+        renderer.clear();
+
+        if (state.vrMode) {
+          camera.updateMatrixWorld();
+          stereoCam.aspect = 0.5;
+          stereoCam.update(camera);
+
+          renderer.setScissorTest(true);
+
+          // Left Eye
+          renderer.setScissor(0, 0, Math.floor(w / 2), h);
+          renderer.setViewport(0, 0, Math.floor(w / 2), h);
+          renderer.render(scene, stereoCam.cameraL);
+
+          // Right Eye
+          renderer.setScissor(Math.floor(w / 2), 0, Math.ceil(w / 2), h);
+          renderer.setViewport(Math.floor(w / 2), 0, Math.ceil(w / 2), h);
+          renderer.render(scene, stereoCam.cameraR);
+
+          renderer.setScissorTest(false);
+        } else {
+          renderer.setViewport(0, 0, w, h);
+          renderer.render(scene, camera);
+        }
+      }
+
+      window.addEventListener('load', animate);
+    })();
+  </script>
+</body>
+</html>
